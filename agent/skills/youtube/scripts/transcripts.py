@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Fetch YouTube transcripts as plain text, for single videos, playlists or channels.
+"""Fetch YouTube transcripts as markdown notes, for single videos, playlists or channels.
 
-Thin, rate-limit-aware wrapper around `yt-dlp --write-subs/--write-auto-subs`.
+Each note holds the video title, description and the cleaned transcript. Thin,
+rate-limit-aware wrapper around `yt-dlp --write-subs/--write-auto-subs`.
 """
 
 import argparse
@@ -236,6 +237,25 @@ def render(pieces, timestamps):
     return "\n\n".join(text) + "\n"
 
 
+def render_note(title, description, body):
+    title = " ".join((title or "").split()) or "Untitled"
+    description = (description or "").replace("\r\n", "\n")
+    description = "\n".join(line.rstrip() for line in description.splitlines()).strip()
+    description = re.sub(r"\n{3,}", "\n\n", description)
+    lines = [
+        f"# {title}",
+        "",
+        "## Description",
+        "",
+        description or "_No description._",
+        "",
+        "## Transcription",
+        "",
+        body.strip(),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def pick_file(out_dir, video_id, langs, video_lang):
     candidates = []
     for suffix in SUBTITLE_EXTS:
@@ -263,7 +283,7 @@ def pick_file(out_dir, video_id, langs, video_lang):
     return best, code
 
 
-def fetch_transcript(url, out_dir, langs, cookies, retries, retry_delay, keep, force, timestamps):
+def fetch_transcript(url, out_dir, langs, cookies, retries, retry_delay, keep, force, timestamps, title_hint=""):
     codes = ",".join(requested_codes(langs))
     last_error = ""
     for attempt in range(retries + 1):
@@ -283,7 +303,11 @@ def fetch_transcript(url, out_dir, langs, cookies, retries, retry_delay, keep, f
             "--print",
             "id:%(id)s",
             "--print",
-            "language:%(language)s",
+            "language:%(language)j",
+            "--print",
+            "title:%(title)j",
+            "--print",
+            "description:%(description)j",
             "-o",
             os.path.join(out_dir, "%(id)s.%(ext)s"),
             url,
@@ -295,13 +319,17 @@ def fetch_transcript(url, out_dir, langs, cookies, retries, retry_delay, keep, f
         if stderr.strip():
             print(stderr.strip(), file=sys.stderr)
 
-        video_id, video_lang = None, None
+        meta = {}
         for line in proc.stdout.splitlines():
-            if line.startswith("id:"):
-                video_id = line[3:].strip() or None
-            elif line.startswith("language:"):
-                value = line[9:].strip()
-                video_lang = None if value in ("", "NA", "None") else value
+            key, _, raw = line.partition(":")
+            if key not in ("id", "language", "title", "description") or not raw:
+                continue
+            try:
+                meta[key] = json.loads(raw)
+            except json.JSONDecodeError:
+                meta[key] = None if raw.strip() in ("NA", "None") else raw.strip()
+
+        video_id, video_lang = meta.get("id"), meta.get("language")
 
         if not video_id:
             last_error = "could not resolve video id"
@@ -309,19 +337,20 @@ def fetch_transcript(url, out_dir, langs, cookies, retries, retry_delay, keep, f
             path, code = pick_file(out_dir, video_id, langs, video_lang)
             if path:
                 pieces = read_pieces(path)
-                text = render(pieces, timestamps)
-                if len(text.strip()) < 20:
+                body = render(pieces, timestamps)
+                if len(body.strip()) < 20:
                     last_error = "empty transcript"
                 else:
-                    target = os.path.join(out_dir, f"{video_id}.txt")
+                    note = render_note(meta.get("title") or title_hint or video_id, meta.get("description"), body)
+                    target = os.path.join(out_dir, f"{video_id}.md")
                     if force or not os.path.exists(target):
                         with open(target, "w", encoding="utf-8") as handle:
-                            handle.write(text)
+                            handle.write(note)
                     if not keep:
                         for leftover in glob.glob(os.path.join(out_dir, f"{video_id}.*")):
                             if leftover.endswith(SUBTITLE_EXTS):
                                 os.unlink(leftover)
-                    return {"status": "ok", "id": video_id, "lang": code, "chars": len(text.strip())}
+                    return {"status": "ok", "id": video_id, "lang": code, "chars": len(body.strip())}
             else:
                 lowered = stderr.lower()
                 if any(hint in lowered for hint in NO_SUBS_HINTS):
@@ -360,7 +389,7 @@ def parse_stdin():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Fetch YouTube transcripts as plain text, for videos, playlists or channels.",
+        description="Fetch YouTube transcripts as markdown notes, for videos, playlists or channels.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="targets: video/playlist/channel URL, video id, ytsearchN:query, or '-' for stdin\n"
         "(one id or id<TAB>title per line).",
@@ -373,7 +402,12 @@ def main():
     parser.add_argument("--delay", type=float, default=2.0, help="seconds between videos (default: 2)")
     parser.add_argument("--retries", type=int, default=4, help="extra attempts per video (default: 4)")
     parser.add_argument("--retry-delay", type=float, default=5.0, help="backoff base in seconds (default: 5)")
-    parser.add_argument("--timestamps", action="store_true", help="prefix paragraphs with [HH:MM:SS]")
+    parser.add_argument(
+        "--timestamps",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="prefix transcription paragraphs with [HH:MM:SS]; disable with --no-timestamps",
+    )
     parser.add_argument("--cookies", help="cookies.txt for age-restricted or members-only videos")
     parser.add_argument("--keep-json3", action="store_true", help="keep raw subtitle files")
     parser.add_argument("--force", action="store_true", help="re-fetch transcripts that already exist")
@@ -412,7 +446,7 @@ def main():
         video_id, url = job.get("id"), job["url"]
         if not url:
             continue
-        existing = video_id and os.path.join(args.out, f"{video_id}.txt")
+        existing = video_id and os.path.join(args.out, f"{video_id}.md")
         if existing and os.path.exists(existing) and not args.force:
             counts["skipped"] += 1
             print(f"skip\t{video_id}\t{job['title']}")
@@ -431,6 +465,7 @@ def main():
             args.keep_json3,
             args.force,
             args.timestamps,
+            job.get("title", ""),
         )
         counts[result["status"]] += 1
         if result["status"] == "ok":

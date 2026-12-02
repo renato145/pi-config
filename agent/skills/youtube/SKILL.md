@@ -13,7 +13,7 @@ Bundled scripts — call them with this skill's absolute path from the user's wo
 | Script | Purpose |
 |---|---|
 | `scripts/list_videos.py` | Enumerate a channel/playlist/search as TSV: `id`, `title`, `duration`, `url` |
-| `scripts/transcripts.py` | Fetch transcripts as plain text for a video, playlist, channel or stdin id list |
+| `scripts/transcripts.py` | Fetch markdown notes (title, description, transcript) for a video, playlist, channel or stdin id list |
 
 Two environment quirks that shape every command below:
 
@@ -32,7 +32,7 @@ yt-dlp -S "res:1080" -f "bv*+ba/b" --merge-output-format mp4 "URL"
 # audio only
 yt-dlp -x --audio-format mp3 --audio-quality 0 --embed-metadata "URL"
 
-# transcript of one video, as text
+# transcript of one video, as a markdown note
 python3 scripts/transcripts.py --out transcripts VIDEO_URL
 
 # transcript of every video in a playlist or channel
@@ -87,7 +87,27 @@ yt-dlp -f "ba[ext=m4a]" "URL"              # keep the original AAC stream, no re
 
 ## Transcripts
 
-`scripts/transcripts.py` wraps the subtitle plumbing: it accepts a video URL/id, playlist, channel, `ytsearchN:q`, or `-` for stdin (`id`, or `id<TAB>title`), writes one plain-text file per video and prints a TSV status line per video plus a summary.
+`scripts/transcripts.py` wraps the subtitle plumbing: it accepts a video URL/id, playlist, channel, `ytsearchN:q`, or `-` for stdin (`id`, or `id<TAB>title`), writes one markdown note per video and prints a TSV status line per video plus a summary.
+
+Each note is `transcripts/{video_id}.md`, with the title and description harvested during the same extraction:
+
+```markdown
+# Async Rust explained in 20 minutes
+
+## Description
+
+👉Join the Rust Live Accelerator waitlist: https://…
+
+Chapters:
+0:00 Intro
+0:47 Tasks vs. Futures
+
+## Transcription
+
+[00:00:00] Async Rust will break your brain. In other languages like Go, JavaScript, or C#, …
+
+[00:01:04] When you call an async function in Rust, you get back a future. …
+```
 
 ```bash
 # one video
@@ -104,22 +124,23 @@ python3 scripts/transcripts.py --list --limit 50 "https://www.youtube.com/@handl
 
 # usable flags
 #   --lang es,en        preference order (default en,es); each also tries <code>-orig
-#   --timestamps        prefix paragraphs with [HH:MM:SS]
+#   --no-timestamps     drop the [HH:MM:SS] prefixes (timestamps are on by default)
 #   --out DIR           default ./transcripts
 #   --delay SECONDS     pause between videos (default 2)
 #   --retries N         extra attempts per video with exponential backoff (default 4)
 #   --keep-json3        keep the raw subtitle files
 #   --cookies FILE      cookies.txt for age-restricted/members-only videos
-#   --force             re-fetch existing {id}.txt
+#   --force             re-fetch existing {id}.md
 ```
 
 Behaviour worth knowing:
 
-- Output is `transcripts/{video_id}.txt`: prose split into ~800 character paragraphs, sentence-aligned. Auto-caption rolling-window duplicates are collapsed, so the text reads as normal speech.
+- Output is `transcripts/{video_id}.md`: title, description, then the transcript as prose split into ~800 character paragraphs, sentence-aligned and timestamped by default. Auto-caption rolling-window duplicates are collapsed, so the text reads as normal speech.
+- The description comes from the same extraction (`--print "%(description)j"`), so it costs no extra request. It often carries chapters, links, and names of dishes/guests that the spoken audio never states — read it before summarizing.
 - Language choice: the video's declared language first, then `--lang` order; within a language `<code>-orig` (the original-language track) beats `<code>`, then regional variants. Both English and Spanish are requested by default, so Spanish videos get `es` and English ones get `en`.
 - Manual subtitles and auto-generated captions are both requested. The original-language track wins, and for most videos that is the auto-generated ASR track; a human track is used when it is the only one available.
 - Sequential by design. Do not run several copies in parallel to "go faster" — that is what triggers 429s.
-- Resume: existing `{id}.txt` files are skipped, so a re-run continues where it stopped.
+- Resume: existing `{id}.md` files are skipped, so a re-run continues where it stopped.
 - Statuses on stdout: `ok`, `skip`, `missing` (no captions in the requested languages), `failed` (network/extraction errors after retries). Exit code is 1 only when something failed.
 
 ### Raw yt-dlp equivalent
@@ -133,6 +154,7 @@ yt-dlp --no-progress --no-warnings --no-simulate --skip-download \
 ```
 
 - `json3` gives `{"events":[{"tStartMs","segs":[{"utf8"}]}]}` — easiest to turn into text; `vtt`/`srv3`/`ttml` also exist.
+- Title, description and language come from the same run: `--print "title:%(title)j" --print "description:%(description)j" --print "language:%(language)j"`. The `j` conversion JSON-encodes the value, so multi-line descriptions stay on one parseable line.
 - `--sub-langs "en.*"` matches every *translated* track (`en-ar`, `en-bn`, … ~33 files) and reliably triggers `429 Too Many Requests`. Always list explicit codes.
 - "No subtitles" is not an error: yt-dlp exits 0 and writes nothing. Detect it by the missing file, not the exit code.
 - Auto-caption `vtt`/`srt` cues repeat the previous line above the growing current line, and `json3` repeats whole windows. Both need cleanup; `scripts/transcripts.py` does it, so reuse that converter instead of writing a new parser.
@@ -204,7 +226,7 @@ Example request: *"Extract the transcript of all videos in CHANNEL that are food
 
    Check the summary line: `missing` is normal (no captions), `failed` means retry those ids later — re-running the same command skips completed files.
 
-4. **Verify against the transcript head**, for titles that are ambiguous (recipe vs. review is a classic false positive):
+4. **Verify against the note head** (description plus the first lines of transcription), for titles that are ambiguous (recipe vs. review is a classic false positive):
 
    ```js
    const rows = (await tools.read({ path: "shortlist.tsv" })).trim().split("\n")
@@ -214,7 +236,7 @@ Example request: *"Extract the transcript of all videos in CHANNEL that are food
 
    const checks = await Promise.all(rows.map(async ([id, title]) => {
      const head = await tools.bash({
-       command: `head -c 2500 transcripts/${id}.txt`, timeout: 10,
+       command: `head -c 4000 transcripts/${id}.md`, timeout: 10,
      }).catch(() => null);
      if (!head || !head.output.trim()) return { id, title, keep: false, reason: "no transcript" };
      const result = await models.classify(model, {
@@ -240,7 +262,7 @@ Example request: *"Extract the transcript of all videos in CHANNEL that are food
 
    ```bash
    # cheap orientation first: sizes and titles
-   wc -c transcripts/*.txt | tail -1
+   wc -c transcripts/*.md | tail -1
    ```
 
    Read a 20-minute transcript (~20 KB) with `read`; for long ones read in chunks or `grep -n` for the section of interest. Never load a whole folder of transcripts into one prompt — summarize per video, then combine summaries.
