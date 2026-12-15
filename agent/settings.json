@@ -1,6 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.10.0",
   "packages": [
     "npm:@juicesharp/rpiv-web-tools",
     "npm:@gotgenes/pi-permission-system",
@@ -19,19 +19,19 @@
   "theme": "dark",
   "enabledModels": [
     "opencode/muse-spark-1.3",
-    "opencode/glm-5.3",
     "opencode/claude-opus-5-5",
     "opencode/deepseek-v4.1-flash",
-    "opencode/muse-ember-1.0",
     "opencode/gpt-6.2-astra",
     "opencode/gpt-6.2-sol",
     "opencode/gemini-4-neon",
     "opencode/gemini-4-carbon",
-    "opencode/gemini-4-hydrogen"
+    "opencode/gemini-4-hydrogen",
+    "opencode-go/glm-5.4",
+    "opencode/muse-ember-1.1-free"
   ],
   "treeFilterMode": "no-tools",
   "tuiMode": "regular",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "46.1.1"
+    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "52.1.0"
   }
 }
