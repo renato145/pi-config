@@ -3,7 +3,7 @@
     "jupyter": {
       "enabled": false,
       "command": "uvx",
-      "args": ["jupyter-mcp-server@latest"],
+      "args": ["--with", "httpx", "jupyter-mcp-server@latest"],
       "env": {
         "JUPYTER_URL": "http://localhost:8900",
         "JUPYTER_TOKEN": "",
