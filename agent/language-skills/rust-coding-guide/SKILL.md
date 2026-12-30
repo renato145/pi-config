@@ -1,9 +1,9 @@
 ---
-name: rust-guidelines
+name: rust-coding-guide
 description: Rust coding standards, patterns, and project conventions. Use when writing, reviewing, or refactoring Rust code.
 ---
 
-# Rust Guidelines
+# Rust coding guide
 
 ## Code style
 

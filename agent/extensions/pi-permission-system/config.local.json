@@ -1,0 +1,27 @@
+{
+  "permission": {
+    "mcp": {
+      "mcp__jupyter__list_kernels": "allow",
+      "mcp__jupyter__use_notebook": "allow",
+      "mcp__jupyter__read_notebook": "allow",
+      "mcp__jupyter__read_cell": "allow",
+      "mcp__jupyter__list_notebooks": "allow",
+      "mcp__jupyter__list_files": "allow"
+    },
+    "codemode": {
+      "*": "allow"
+    },
+    "bash": {
+      "for *": "allow",
+      "jq *": "allow"
+    },
+    "external_directory": {
+      "/home/renato/.pi/agent/skills/youtube/scripts/*": "allow"
+    },
+    "external_directory_read": {
+      "/home/renato/.local/bin": "allow",
+      "/home/renato/.local/bin/*": "allow",
+      "/home/renato/.pi/agent/language-skills/*": "allow"
+    }
+  }
+}
