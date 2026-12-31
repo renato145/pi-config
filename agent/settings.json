@@ -32,6 +32,6 @@
   "treeFilterMode": "no-tools",
   "tuiMode": "regular",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "58.1.1"
+    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "58.1.3"
   }
 }
